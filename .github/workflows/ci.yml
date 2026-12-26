@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python-and-aepcli:
+    name: Python tests & aepcli integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install aepcli
+        run: |
+          go install github.com/aep-dev/aep-monorepo/aepcli/cmd/aepcli@main
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install Python dependencies
+        run: uv sync --dev
+
+      - name: Run pytest (unit + aepcli integration)
+        run: uv run python -m pytest -v
+
+  openapi-lint:
+    name: AEP OpenAPI lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate openapi.json with aep-openapi-linter
+        run: npx --yes @stoplight/spectral-cli lint --fail-severity=hint openapi.json
+
+  pi-extension:
+    name: Pi extension tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Pi extension unit tests
+        working-directory: extensions/local-memory
+        run: npm test

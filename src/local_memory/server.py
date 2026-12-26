@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import re
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
@@ -346,12 +347,19 @@ def _problem_response(
     )
 
 
-def create_app(settings: MemorySettings | None = None) -> FastAPI:
+def create_app(
+    settings: MemorySettings | None = None,
+    *,
+    server_url: str = "http://127.0.0.1:8765",
+    engine_factory: Callable[[], LocalMemoryEngine] | None = None,
+) -> FastAPI:
     engine_holder: dict[str, LocalMemoryEngine] = {}
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        engine_holder["engine"] = LocalMemoryEngine(settings=settings)
+        engine_holder["engine"] = (
+            engine_factory() if engine_factory is not None else LocalMemoryEngine(settings=settings)
+        )
         try:
             yield
         finally:
@@ -365,7 +373,7 @@ def create_app(settings: MemorySettings | None = None) -> FastAPI:
             "embedded Qdrant, SQLite, and Ollama."
         ),
         contact={"name": "Yusuke Tsutsumi", "email": "yusuke@tsutsumi.io"},
-        servers=[{"url": "http://127.0.0.1:8765", "description": "Local memory server"}],
+        servers=[{"url": server_url, "description": "Local memory server"}],
         lifespan=lifespan,
     )
 
