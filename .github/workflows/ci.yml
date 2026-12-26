@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
   python-and-aepcli:
     name: Python tests & aepcli integration
