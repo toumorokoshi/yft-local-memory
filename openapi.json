@@ -206,51 +206,6 @@
         }
       }
     },
-    "/turns:flush": {
-      "post": {
-        "summary": "Flush pending turns",
-        "description": "Flush pending raw turns into Mem0 in chronological batches.",
-        "operationId": ":FlushTurns",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FlushTurnsRequest",
-                "description": "Optional user/run filters for flushing."
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FlushTurnsResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error response.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/memories": {
       "get": {
         "summary": "List memories",
@@ -422,51 +377,6 @@
         }
       }
     },
-    "/memories:search": {
-      "post": {
-        "summary": "Search memories",
-        "description": "Run hybrid semantic, BM25, and spaCy entity search over extracted memories.",
-        "operationId": ":SearchMemories",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SearchMemoriesRequest",
-                "description": "Search parameters."
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SearchMemoriesResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error response.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/stores/{store}": {
       "get": {
         "summary": "Get store status",
@@ -492,6 +402,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stores/{store}:flush": {
+      "post": {
+        "summary": "Flush pending turns",
+        "description": "Flush pending raw turns into Mem0 in chronological batches.",
+        "operationId": ":FlushStore",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Store identifier (use `default`).",
+              "title": "Store"
+            },
+            "description": "Store identifier (use `default`)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlushTurnsRequest",
+                "description": "Optional user/run filters for flushing."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlushTurnsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stores/{store}:search": {
+      "post": {
+        "summary": "Search memories",
+        "description": "Run hybrid semantic, BM25, and spaCy entity search over extracted memories.",
+        "operationId": ":SearchStore",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Store identifier (use `default`).",
+              "title": "Store"
+            },
+            "description": "Store identifier (use `default`)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchMemoriesRequest",
+                "description": "Search parameters."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchMemoriesResponse"
                 }
               }
             }

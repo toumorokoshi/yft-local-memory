@@ -515,11 +515,8 @@ def create_app(settings: MemorySettings | None = None) -> FastAPI:
 
     @app.post(
         "/turns:flush",
-        operation_id=":FlushTurns",
-        summary="Flush pending turns",
-        description="Flush pending raw turns into Mem0 in chronological batches.",
+        include_in_schema=False,
         response_model=FlushTurnsResponse,
-        responses=error_responses,
     )
     def flush_turns(
         req: FlushTurnsRequest = Body(..., description="Optional user/run filters for flushing."),
@@ -605,11 +602,8 @@ def create_app(settings: MemorySettings | None = None) -> FastAPI:
 
     @app.post(
         "/memories:search",
-        operation_id=":SearchMemories",
-        summary="Search memories",
-        description="Run hybrid semantic, BM25, and spaCy entity search over extracted memories.",
+        include_in_schema=False,
         response_model=SearchMemoriesResponse,
-        responses=error_responses,
     )
     def search_memories(
         req: SearchMemoriesRequest = Body(..., description="Search parameters."),
@@ -646,6 +640,39 @@ def create_app(settings: MemorySettings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Store '{store}' not found.")
         st = _engine().status()
         return Store(path=f"stores/{store}", **st)
+
+    @app.post(
+        "/stores/{store}:flush",
+        operation_id=":FlushStore",
+        summary="Flush pending turns",
+        description="Flush pending raw turns into Mem0 in chronological batches.",
+        response_model=FlushTurnsResponse,
+        responses=error_responses,
+    )
+    def flush_store(
+        store: str = Path(..., description="Store identifier (use `default`)."),
+        req: FlushTurnsRequest = Body(..., description="Optional user/run filters for flushing."),
+    ) -> FlushTurnsResponse:
+        if store != "default":
+            raise HTTPException(status_code=404, detail=f"Store '{store}' not found.")
+        res = _engine().flush(user_id=req.user_id, run_id=req.run_id)
+        return FlushTurnsResponse(**res)
+
+    @app.post(
+        "/stores/{store}:search",
+        operation_id=":SearchStore",
+        summary="Search memories",
+        description="Run hybrid semantic, BM25, and spaCy entity search over extracted memories.",
+        response_model=SearchMemoriesResponse,
+        responses=error_responses,
+    )
+    def search_store(
+        store: str = Path(..., description="Store identifier (use `default`)."),
+        req: SearchMemoriesRequest = Body(..., description="Search parameters."),
+    ) -> SearchMemoriesResponse:
+        if store != "default":
+            raise HTTPException(status_code=404, detail=f"Store '{store}' not found.")
+        return search_memories(req)
 
     @app.post(
         "/stores/{store}:rebuild",
