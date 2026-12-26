@@ -212,6 +212,55 @@ class LocalMemoryEngine:
                 explain=explain,
             )
 
+    def get_turn(self, turn_id: int) -> RawTurn | None:
+        return self.raw_log.get_turn(turn_id)
+
+    def list_turns(
+        self,
+        *,
+        user_id: str | None = None,
+        run_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[RawTurn], bool]:
+        return self.raw_log.list_turns(
+            user_id=user_id,
+            run_id=run_id,
+            limit=limit,
+            offset=offset,
+        )
+
+    def list_memories(
+        self,
+        *,
+        user_id: str | None = None,
+        run_id: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        kwargs: dict[str, Any] = {"limit": limit}
+        if user_id is not None:
+            kwargs["user_id"] = user_id
+        if run_id is not None:
+            kwargs["run_id"] = run_id
+        with self._lock:
+            memory = self._get_memory()
+            raw = memory.get_all(**kwargs)
+        if isinstance(raw, dict):
+            return list(raw.get("results", []))
+        if isinstance(raw, list):
+            return list(raw)
+        return []
+
+    def get_memory(self, memory_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            memory = self._get_memory()
+            return memory.get(memory_id)
+
+    def delete_memory(self, memory_id: str) -> None:
+        with self._lock:
+            memory = self._get_memory()
+            memory.delete(memory_id)
+
     def rebuild(self) -> dict[str, Any]:
         """Wipe derived Qdrant + history.db stores and replay raw_turns.db chronologically."""
         self.wait_for_background_flushes()

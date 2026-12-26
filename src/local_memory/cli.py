@@ -167,3 +167,24 @@ def serve(ctx: click.Context, host: str, port: int) -> None:
     """Run a single-process local HTTP server owning the embedded Qdrant lock."""
     app = create_app(settings=ctx.obj["settings"])
     uvicorn.run(app, host=host, port=port, log_level="info")
+
+
+@main.command("openapi")
+@click.option(
+    "--output",
+    "-o",
+    default=None,
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write OpenAPI JSON to a file instead of stdout.",
+)
+@click.pass_context
+def openapi_cmd(ctx: click.Context, output: Path | None) -> None:
+    """Export the AEP-compliant OpenAPI 3.1 schema."""
+    app = create_app(settings=ctx.obj["settings"])
+    payload = json.dumps(app.openapi(), indent=2) + "\n"
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(payload, encoding="utf-8")
+        click.echo(f"Wrote OpenAPI schema to {output}")
+    else:
+        click.echo(payload, nl=False)

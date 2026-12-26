@@ -169,6 +169,48 @@ class RawLogStore:
             cur = conn.execute("UPDATE raw_turns SET ingested_at = NULL")
             return cur.rowcount
 
+    def get_turn(self, turn_id: int) -> RawTurn | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, user_id, run_id, role, content, timestamp, ingested_at
+                FROM raw_turns
+                WHERE id = ?
+                """,
+                (turn_id,),
+            ).fetchone()
+        return RawTurn(**dict(row)) if row is not None else None
+
+    def list_turns(
+        self,
+        *,
+        user_id: str | None = None,
+        run_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[RawTurn], bool]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if user_id is not None:
+            clauses.append("user_id = ?")
+            params.append(user_id)
+        if run_id is not None:
+            clauses.append("run_id = ?")
+            params.append(run_id)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"""
+            SELECT id, user_id, run_id, role, content, timestamp, ingested_at
+            FROM raw_turns
+            {where}
+            ORDER BY timestamp ASC, id ASC
+            LIMIT ? OFFSET ?
+        """
+        params.extend([limit + 1, offset])
+        with self._connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        has_more = len(rows) > limit
+        return [RawTurn(**dict(r)) for r in rows[:limit]], has_more
+
     def iter_all_turns(self) -> list[RawTurn]:
         with self._connect() as conn:
             rows = conn.execute(

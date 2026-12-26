@@ -1,0 +1,1079 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "local-memory",
+    "description": "AEP-compliant local long-term memory API backed by Mem0 OSS v3, embedded Qdrant, SQLite, and Ollama.",
+    "contact": {
+      "name": "Yusuke Tsutsumi",
+      "email": "yusuke@tsutsumi.io"
+    },
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8765",
+      "description": "Local memory server"
+    }
+  ],
+  "paths": {
+    "/turns": {
+      "post": {
+        "summary": "Create a turn",
+        "description": "Append a raw conversational turn to raw_turns.db and optionally schedule an async flush.",
+        "operationId": "CreateTurn",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Optional client-specified turn identifier (ignored; server assigns monotonic IDs).",
+              "default": "",
+              "title": "Id"
+            },
+            "description": "Optional client-specified turn identifier (ignored; server assigns monotonic IDs)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Turn",
+                "description": "Turn resource to create."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Turn"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List turns",
+        "description": "List raw conversational turns ordered chronologically.",
+        "operationId": "ListTurns",
+        "parameters": [
+          {
+            "name": "max_page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "Maximum number of turns to return per page.",
+              "default": 50,
+              "title": "Max Page Size"
+            },
+            "description": "Maximum number of turns to return per page."
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Opaque pagination token returned by a previous ListTurns call.",
+              "default": "",
+              "title": "Page Token"
+            },
+            "description": "Opaque pagination token returned by a previous ListTurns call."
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of turns to skip before returning results.",
+              "default": 0,
+              "title": "Skip"
+            },
+            "description": "Number of turns to skip before returning results."
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Optional filter expression (e.g. `user_id=\"yusuke\" AND run_id=\"session-1\"`).",
+              "title": "Filter",
+              "type": "string"
+            },
+            "description": "Optional filter expression (e.g. `user_id=\"yusuke\" AND run_id=\"session-1\"`)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListTurnsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/turns/{turn}": {
+      "get": {
+        "summary": "Get a turn",
+        "description": "Retrieve a single raw conversational turn by ID.",
+        "operationId": "GetTurn",
+        "parameters": [
+          {
+            "name": "turn",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The turn identifier.",
+              "title": "Turn"
+            },
+            "description": "The turn identifier."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Turn"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/turns:flush": {
+      "post": {
+        "summary": "Flush pending turns",
+        "description": "Flush pending raw turns into Mem0 in chronological batches.",
+        "operationId": ":FlushTurns",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlushTurnsRequest",
+                "description": "Optional user/run filters for flushing."
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlushTurnsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memories": {
+      "get": {
+        "summary": "List memories",
+        "description": "List extracted long-term memories.",
+        "operationId": "ListMemories",
+        "parameters": [
+          {
+            "name": "max_page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "Maximum number of memories to return per page.",
+              "default": 50,
+              "title": "Max Page Size"
+            },
+            "description": "Maximum number of memories to return per page."
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Opaque pagination token returned by a previous ListMemories call.",
+              "default": "",
+              "title": "Page Token"
+            },
+            "description": "Opaque pagination token returned by a previous ListMemories call."
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of memories to skip before returning results.",
+              "default": 0,
+              "title": "Skip"
+            },
+            "description": "Number of memories to skip before returning results."
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Optional filter expression (e.g. `user_id=\"yusuke\"`).",
+              "title": "Filter",
+              "type": "string"
+            },
+            "description": "Optional filter expression (e.g. `user_id=\"yusuke\"`)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListMemoriesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memories/{memory}": {
+      "get": {
+        "summary": "Get a memory",
+        "description": "Retrieve a single extracted memory by ID.",
+        "operationId": "GetMemory",
+        "parameters": [
+          {
+            "name": "memory",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The memory identifier.",
+              "title": "Memory"
+            },
+            "description": "The memory identifier."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a memory",
+        "description": "Delete an extracted memory by ID.",
+        "operationId": "DeleteMemory",
+        "parameters": [
+          {
+            "name": "memory",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The memory identifier.",
+              "title": "Memory"
+            },
+            "description": "The memory identifier."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memories:search": {
+      "post": {
+        "summary": "Search memories",
+        "description": "Run hybrid semantic, BM25, and spaCy entity search over extracted memories.",
+        "operationId": ":SearchMemories",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchMemoriesRequest",
+                "description": "Search parameters."
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchMemoriesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stores/{store}": {
+      "get": {
+        "summary": "Get store status",
+        "description": "Retrieve status, Qdrant collection counts, NLP guardrail state, and RSS memory for the store (`stores/default`).",
+        "operationId": "GetStore",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Store identifier (use `default`).",
+              "title": "Store"
+            },
+            "description": "Store identifier (use `default`)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Store"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/stores/{store}:rebuild": {
+      "post": {
+        "summary": "Rebuild store index",
+        "description": "Wipe Qdrant and history.db, then replay all raw turns chronologically.",
+        "operationId": ":RebuildStore",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Store identifier (use `default`).",
+              "title": "Store"
+            },
+            "description": "Store identifier (use `default`)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RebuildStoreRequest",
+                "description": "Rebuild request payload (empty object)."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RebuildStoreResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ErrorResponse": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "description": "A URI reference that identifies the problem type.",
+            "default": "about:blank"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A short, human-readable summary of the problem type."
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status code."
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "A human-readable explanation specific to this occurrence."
+          },
+          "instance": {
+            "title": "Instance",
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "status",
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "description": "AEP-193 / RFC 9457 problem details error response."
+      },
+      "FlushTurnsRequest": {
+        "properties": {
+          "user_id": {
+            "title": "User Id",
+            "description": "Optional user ID filter.",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "description": "Optional session / run ID filter.",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "title": "FlushTurnsRequest",
+        "description": "Request body for flushing pending raw turns into Mem0."
+      },
+      "FlushTurnsResponse": {
+        "properties": {
+          "flushed_turns": {
+            "type": "integer",
+            "title": "Flushed Turns",
+            "description": "Number of turns ingested into Mem0."
+          },
+          "batches": {
+            "type": "integer",
+            "title": "Batches",
+            "description": "Number of chronological batches processed."
+          },
+          "memories_added": {
+            "type": "integer",
+            "title": "Memories Added",
+            "description": "Number of memory items added or updated."
+          }
+        },
+        "type": "object",
+        "required": [
+          "flushed_turns",
+          "batches",
+          "memories_added"
+        ],
+        "title": "FlushTurnsResponse",
+        "description": "Result summary for flushing pending raw turns."
+      },
+      "ListMemoriesResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/Memory"
+            },
+            "type": "array",
+            "title": "Results",
+            "description": "Memories in this page."
+          },
+          "next_page_token": {
+            "type": "string",
+            "title": "Next Page Token",
+            "description": "Token to retrieve the next page of results, or empty if no more pages.",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "ListMemoriesResponse",
+        "description": "Paginated list of Memory resources."
+      },
+      "ListTurnsResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            },
+            "type": "array",
+            "title": "Results",
+            "description": "Turns in this page."
+          },
+          "next_page_token": {
+            "type": "string",
+            "title": "Next Page Token",
+            "description": "Token to retrieve the next page of results, or empty if no more pages.",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "ListTurnsResponse",
+        "description": "Paginated list of Turn resources."
+      },
+      "Memory": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "Resource path in the form `memories/{memory}`.",
+            "readOnly": true
+          },
+          "memory": {
+            "type": "string",
+            "title": "Memory",
+            "description": "Extracted memory text."
+          },
+          "user_id": {
+            "title": "User Id",
+            "description": "Owning user ID.",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "description": "Originating session / run ID.",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "description": "Relevance score when returned from search.",
+            "readOnly": true,
+            "type": "number"
+          },
+          "create_time": {
+            "format": "date-time",
+            "title": "Create Time",
+            "description": "UTC ISO-8601 creation timestamp.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "update_time": {
+            "format": "date-time",
+            "title": "Update Time",
+            "description": "UTC ISO-8601 last update timestamp.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata",
+            "description": "Additional structured metadata associated with the memory."
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "memory"
+        ],
+        "title": "Memory",
+        "description": "An extracted long-term memory stored in Mem0 / Qdrant.",
+        "x-aep-resource": {
+          "patterns": [
+            "memories/{memory}"
+          ],
+          "plural": "memories",
+          "singular": "memory",
+          "type": "local-memory.aep.dev/memory"
+        }
+      },
+      "RawLogStats": {
+        "properties": {
+          "total_turns": {
+            "type": "integer",
+            "title": "Total Turns",
+            "description": "Total number of stored raw turns."
+          },
+          "pending_turns": {
+            "type": "integer",
+            "title": "Pending Turns",
+            "description": "Number of turns not yet ingested into Mem0."
+          },
+          "users": {
+            "type": "integer",
+            "title": "Users",
+            "description": "Number of distinct user IDs."
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs",
+            "description": "Number of distinct run IDs."
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_turns",
+          "pending_turns",
+          "users",
+          "runs"
+        ],
+        "title": "RawLogStats",
+        "description": "Summary counters for the SQLite raw turn log."
+      },
+      "RebuildStoreRequest": {
+        "properties": {},
+        "type": "object",
+        "title": "RebuildStoreRequest",
+        "description": "Request body for rebuilding the derived memory index from raw_turns.db."
+      },
+      "RebuildStoreResponse": {
+        "properties": {
+          "reset_turns": {
+            "type": "integer",
+            "title": "Reset Turns",
+            "description": "Number of raw turns reset for replay."
+          },
+          "flushed_turns": {
+            "type": "integer",
+            "title": "Flushed Turns",
+            "description": "Number of turns re-ingested into Mem0."
+          },
+          "batches": {
+            "type": "integer",
+            "title": "Batches",
+            "description": "Number of chronological batches replayed."
+          },
+          "memories_added": {
+            "type": "integer",
+            "title": "Memories Added",
+            "description": "Number of memories extracted during rebuild."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reset_turns",
+          "flushed_turns",
+          "batches",
+          "memories_added"
+        ],
+        "title": "RebuildStoreResponse",
+        "description": "Summary of a full index rebuild."
+      },
+      "SearchMemoriesRequest": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query",
+            "description": "Natural-language search query."
+          },
+          "user_id": {
+            "title": "User Id",
+            "description": "Optional user ID filter.",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "description": "Optional session / run ID filter.",
+            "type": "string"
+          },
+          "top_k": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "description": "Maximum number of results to return.",
+            "default": 10
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Threshold",
+            "description": "Minimum similarity score threshold.",
+            "default": 0.1
+          },
+          "explain": {
+            "type": "boolean",
+            "title": "Explain",
+            "description": "Whether to include hybrid retrieval scoring diagnostics.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "SearchMemoriesRequest",
+        "description": "Request body for hybrid semantic + BM25 + entity search over memories."
+      },
+      "SearchMemoriesResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/Memory"
+            },
+            "type": "array",
+            "title": "Results",
+            "description": "Matched memories ranked by relevance."
+          },
+          "explanation": {
+            "title": "Explanation",
+            "description": "Optional hybrid retrieval scoring breakdown when explain=true.",
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "SearchMemoriesResponse",
+        "description": "Search results for a memory query."
+      },
+      "Store": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "Resource path in the form `stores/{store}`.",
+            "readOnly": true
+          },
+          "data_dir": {
+            "type": "string",
+            "title": "Data Dir",
+            "description": "Directory containing SQLite and Qdrant storage.",
+            "readOnly": true
+          },
+          "llm_model": {
+            "type": "string",
+            "title": "Llm Model",
+            "description": "Configured Ollama LLM model.",
+            "readOnly": true
+          },
+          "embed_model": {
+            "type": "string",
+            "title": "Embed Model",
+            "description": "Configured Ollama embedding model.",
+            "readOnly": true
+          },
+          "embed_dims": {
+            "type": "integer",
+            "title": "Embed Dims",
+            "description": "Configured embedding vector dimensions.",
+            "readOnly": true
+          },
+          "batch_size": {
+            "type": "integer",
+            "title": "Batch Size",
+            "description": "Number of pending turns per automatic flush batch.",
+            "readOnly": true
+          },
+          "nlp_active": {
+            "type": "boolean",
+            "title": "Nlp Active",
+            "description": "Whether spaCy entity extraction is active.",
+            "readOnly": true
+          },
+          "raw_log": {
+            "$ref": "#/components/schemas/RawLogStats",
+            "description": "Raw turn log statistics.",
+            "readOnly": true
+          },
+          "qdrant_collections": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Qdrant Collections",
+            "description": "Point counts per embedded Qdrant collection.",
+            "readOnly": true
+          },
+          "rss_mb": {
+            "type": "number",
+            "title": "Rss Mb",
+            "description": "Peak resident set size of the server process in MiB.",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "data_dir",
+          "llm_model",
+          "embed_model",
+          "embed_dims",
+          "batch_size",
+          "nlp_active",
+          "raw_log",
+          "qdrant_collections",
+          "rss_mb"
+        ],
+        "title": "Store",
+        "description": "Status and configuration of the local memory store.",
+        "x-aep-resource": {
+          "patterns": [
+            "stores/{store}"
+          ],
+          "plural": "stores",
+          "singular": "store",
+          "type": "local-memory.aep.dev/store"
+        }
+      },
+      "Turn": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "Resource path in the form `turns/{turn}`.",
+            "default": "",
+            "readOnly": true
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id",
+            "description": "Stable identifier for the user."
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id",
+            "description": "Session or run identifier."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant",
+              "system"
+            ],
+            "title": "Role",
+            "description": "Role of the speaker for this turn."
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "description": "Raw verbatim turn text."
+          },
+          "create_time": {
+            "format": "date-time",
+            "title": "Create Time",
+            "description": "Original UTC ISO-8601 creation timestamp.",
+            "type": "string"
+          },
+          "ingest_time": {
+            "format": "date-time",
+            "title": "Ingest Time",
+            "description": "UTC ISO-8601 timestamp when this turn was ingested into Mem0.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "auto_flush": {
+            "type": "boolean",
+            "title": "Auto Flush",
+            "description": "Whether to trigger an asynchronous batch flush when the batch size is reached.",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "run_id",
+          "role",
+          "content"
+        ],
+        "title": "Turn",
+        "description": "A raw conversational turn persisted in the authoritative SQLite log.",
+        "x-aep-resource": {
+          "patterns": [
+            "turns/{turn}"
+          ],
+          "plural": "turns",
+          "singular": "turn",
+          "type": "local-memory.aep.dev/turn"
+        }
+      }
+    }
+  }
+}
