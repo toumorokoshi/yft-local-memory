@@ -1,0 +1,32 @@
+[project]
+name = "local-memory"
+version = "0.1.0"
+description = "Lightweight, always-on local memory layer using Mem0 OSS v3, embedded Qdrant, SQLite, and Ollama"
+readme = "README.md"
+authors = [
+    { name = "Yusuke Tsutsumi", email = "yusuke@tsutsumi.io" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "click>=8.5.1",
+    "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+    "fastapi>=0.168.3",
+    "fastembed>=0.10.0",
+    "httpx>=0.29.0",
+    "mem0ai[nlp]>=2.2.1",
+    "ollama>=0.6.5",
+    "qdrant-client>=1.20.1",
+    "uvicorn>=0.58.0",
+]
+
+[project.scripts]
+local-memory = "local_memory.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.26,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
