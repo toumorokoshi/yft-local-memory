@@ -1,0 +1,17 @@
+{
+  "name": "pi-local-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pi coding agent extension that indexes session conversation turns into local-memory on session close.",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "scripts": {
+    "test": "node --test ./index.test.ts"
+  }
+}
