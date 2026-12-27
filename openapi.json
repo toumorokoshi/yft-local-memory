@@ -904,8 +904,18 @@
           "explain": {
             "type": "boolean",
             "title": "Explain",
-            "description": "Whether to include hybrid retrieval scoring diagnostics.",
+            "description": "Whether to include per-result hybrid retrieval scoring diagnostics.",
             "default": false
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "BASIC",
+              "FULL"
+            ],
+            "title": "View",
+            "description": "Response detail level: \"BASIC\" returns compact hits (memory, score, create_time); \"FULL\" also includes path, user_id, run_id, update_time, and metadata.",
+            "default": "BASIC"
           }
         },
         "type": "object",
@@ -919,17 +929,11 @@
         "properties": {
           "results": {
             "items": {
-              "$ref": "#/components/schemas/Memory"
+              "$ref": "#/components/schemas/SearchMemoryResult"
             },
             "type": "array",
             "title": "Results",
             "description": "Matched memories ranked by relevance."
-          },
-          "explanation": {
-            "title": "Explanation",
-            "description": "Optional hybrid retrieval scoring breakdown when explain=true.",
-            "additionalProperties": true,
-            "type": "object"
           }
         },
         "type": "object",
@@ -938,6 +942,65 @@
         ],
         "title": "SearchMemoriesResponse",
         "description": "Search results for a memory query."
+      },
+      "SearchMemoryResult": {
+        "properties": {
+          "memory": {
+            "type": "string",
+            "title": "Memory",
+            "description": "Extracted memory text."
+          },
+          "score": {
+            "title": "Score",
+            "description": "Relevance score from hybrid retrieval.",
+            "type": "number"
+          },
+          "create_time": {
+            "format": "date-time",
+            "title": "Create Time",
+            "description": "UTC ISO-8601 creation timestamp.",
+            "type": "string"
+          },
+          "score_details": {
+            "title": "Score Details",
+            "description": "Optional per-result hybrid retrieval scoring breakdown when explain=true.",
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "path": {
+            "title": "Path",
+            "description": "Resource path in the form `memories/{memory}` (included when view=FULL).",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "description": "Owning user ID (included when view=FULL).",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "description": "Originating session / run ID (included when view=FULL).",
+            "type": "string"
+          },
+          "update_time": {
+            "format": "date-time",
+            "title": "Update Time",
+            "description": "UTC ISO-8601 last update timestamp (included when view=FULL).",
+            "type": "string"
+          },
+          "metadata": {
+            "title": "Metadata",
+            "description": "Additional structured metadata (included when view=FULL).",
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "type": "object",
+        "required": [
+          "memory"
+        ],
+        "title": "SearchMemoryResult",
+        "description": "A compact memory match returned by search."
       },
       "Store": {
         "properties": {

@@ -480,7 +480,7 @@ def test_aepcli_search_store_unfiltered_against_real_mem0(
     try:
         _wait_for_health(base_url)
 
-        # Unfiltered store :search (no --user_id / --run_id)
+        # Unfiltered store :search (default BASIC view omits verbose fields)
         unfiltered = _run_aepcli(
             aepcli_bin,
             openapi_url,
@@ -490,13 +490,15 @@ def test_aepcli_search_store_unfiltered_against_real_mem0(
             "--query",
             "roadruler",
         )
+        assert "explanation" not in unfiltered
         assert len(unfiltered["results"]) == 2
-        assert {item["user_id"] for item in unfiltered["results"]} == {
-            "yusuke.tsutsumi",
-            "alice",
+        assert {item["memory"] for item in unfiltered["results"]} == {
+            "Roadruler checks traffic rule compliance.",
+            "Roadruler CI runs on every PR.",
         }
+        assert all("user_id" not in item and "metadata" not in item for item in unfiltered["results"])
 
-        # Filtered store :search with --user_id
+        # Filtered store :search with --user_id and --view FULL
         filtered = _run_aepcli(
             aepcli_bin,
             openapi_url,
@@ -507,9 +509,12 @@ def test_aepcli_search_store_unfiltered_against_real_mem0(
             "roadruler",
             "--user_id",
             "yusuke.tsutsumi",
+            "--view",
+            "FULL",
         )
         assert len(filtered["results"]) == 1
         assert filtered["results"][0]["user_id"] == "yusuke.tsutsumi"
+        assert filtered["results"][0]["memory"] == "Roadruler checks traffic rule compliance."
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)

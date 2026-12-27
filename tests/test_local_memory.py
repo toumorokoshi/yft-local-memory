@@ -258,28 +258,46 @@ def test_aep_api_search_store_unfiltered_and_filtered_with_real_mem0(
 
     app = create_app(settings=settings)
     with TestClient(app) as client:
-        # Unfiltered search (no user_id / run_id) should succeed across all users
+        # Unfiltered search (default BASIC view) returns compact hits without null/metadata bloat
         unfiltered = client.post(
             "/stores/default:search",
             json={"query": "roadruler"},
         )
         assert unfiltered.status_code == 200
         unfiltered_body = unfiltered.json()
+        assert "explanation" not in unfiltered_body
         assert len(unfiltered_body["results"]) == 2
-        assert {item["user_id"] for item in unfiltered_body["results"]} == {
+        assert {item["memory"] for item in unfiltered_body["results"]} == {
+            "Roadruler evaluates road rules in simulation.",
+            "Roadruler dashboard tracks scenario regressions.",
+        }
+        for item in unfiltered_body["results"]:
+            assert "score" in item
+            for omitted in ("path", "user_id", "run_id", "update_time", "metadata", "score_details"):
+                assert omitted not in item
+
+        # FULL view includes path, user_id, and run_id
+        unfiltered_full = client.post(
+            "/stores/default:search",
+            json={"query": "roadruler", "view": "FULL"},
+        )
+        assert unfiltered_full.status_code == 200
+        assert {item["user_id"] for item in unfiltered_full.json()["results"]} == {
             "yusuke.tsutsumi",
             "alice",
         }
+        assert all(item["path"].startswith("memories/") for item in unfiltered_full.json()["results"])
 
-        # Filtered search by user_id
+        # Filtered search by user_id (with explain=True attaches score_details per item)
         by_user = client.post(
             "/stores/default:search",
-            json={"query": "roadruler", "user_id": "yusuke.tsutsumi"},
+            json={"query": "roadruler", "user_id": "yusuke.tsutsumi", "explain": True},
         )
         assert by_user.status_code == 200
         by_user_body = by_user.json()
         assert len(by_user_body["results"]) == 1
-        assert by_user_body["results"][0]["user_id"] == "yusuke.tsutsumi"
+        assert by_user_body["results"][0]["memory"] == "Roadruler evaluates road rules in simulation."
+        assert "score_details" in by_user_body["results"][0]
 
         # Empty query returns AEP-193 400 Problem Details JSON
         empty = client.post("/stores/default:search", json={"query": "   "})

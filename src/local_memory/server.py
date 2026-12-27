@@ -154,6 +154,46 @@ class ListMemoriesResponse(BaseModel):
     )
 
 
+class SearchMemoryResult(BaseModel):
+    """A compact memory match returned by search."""
+
+    memory: str = Field(description="Extracted memory text.")
+    score: float | None = Field(
+        default=None,
+        description="Relevance score from hybrid retrieval.",
+    )
+    create_time: str | None = Field(
+        default=None,
+        description="UTC ISO-8601 creation timestamp.",
+        json_schema_extra={"format": "date-time"},
+    )
+    score_details: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional per-result hybrid retrieval scoring breakdown when explain=true.",
+    )
+    path: str | None = Field(
+        default=None,
+        description="Resource path in the form `memories/{memory}` (included when view=FULL).",
+    )
+    user_id: str | None = Field(
+        default=None,
+        description="Owning user ID (included when view=FULL).",
+    )
+    run_id: str | None = Field(
+        default=None,
+        description="Originating session / run ID (included when view=FULL).",
+    )
+    update_time: str | None = Field(
+        default=None,
+        description="UTC ISO-8601 last update timestamp (included when view=FULL).",
+        json_schema_extra={"format": "date-time"},
+    )
+    metadata: dict[str, Any] | None = Field(
+        default=None,
+        description="Additional structured metadata (included when view=FULL).",
+    )
+
+
 class SearchMemoriesRequest(BaseModel):
     """Request body for hybrid semantic + BM25 + entity search over memories."""
 
@@ -168,18 +208,21 @@ class SearchMemoriesRequest(BaseModel):
     )
     explain: bool = Field(
         default=False,
-        description="Whether to include hybrid retrieval scoring diagnostics.",
+        description="Whether to include per-result hybrid retrieval scoring diagnostics.",
+    )
+    view: Literal["BASIC", "FULL"] = Field(
+        default="BASIC",
+        description=(
+            'Response detail level: "BASIC" returns compact hits (memory, score, create_time); '
+            '"FULL" also includes path, user_id, run_id, update_time, and metadata.'
+        ),
     )
 
 
 class SearchMemoriesResponse(BaseModel):
     """Search results for a memory query."""
 
-    results: list[Memory] = Field(description="Matched memories ranked by relevance.")
-    explanation: dict[str, Any] | None = Field(
-        default=None,
-        description="Optional hybrid retrieval scoring breakdown when explain=true.",
-    )
+    results: list[SearchMemoryResult] = Field(description="Matched memories ranked by relevance.")
 
 
 class RawLogStats(BaseModel):
@@ -328,6 +371,32 @@ def _mem0_item_to_resource(item: dict[str, Any]) -> Memory:
         update_time=item.get("updated_at"),
         metadata=item.get("metadata") or {},
     )
+
+
+def _mem0_item_to_search_result(
+    item: dict[str, Any],
+    *,
+    view: Literal["BASIC", "FULL"] = "BASIC",
+) -> SearchMemoryResult:
+    base: dict[str, Any] = {
+        "memory": str(item.get("memory", item.get("text", ""))),
+        "score": item.get("score"),
+        "create_time": item.get("created_at"),
+        "score_details": item.get("score_details"),
+    }
+    if view == "FULL":
+        mem_id = str(item.get("id", ""))
+        metadata = item.get("metadata")
+        base.update(
+            {
+                "path": f"memories/{mem_id}" if mem_id else None,
+                "user_id": item.get("user_id"),
+                "run_id": item.get("run_id"),
+                "update_time": item.get("updated_at"),
+                "metadata": metadata if metadata else None,
+            }
+        )
+    return SearchMemoryResult(**base)
 
 
 def _problem_response(
@@ -634,6 +703,7 @@ def create_app(
         "/memories:search",
         include_in_schema=False,
         response_model=SearchMemoriesResponse,
+        response_model_exclude_none=True,
     )
     def search_memories(
         req: SearchMemoriesRequest = Body(..., description="Search parameters."),
@@ -647,10 +717,8 @@ def create_app(
             explain=req.explain,
         )
         items = raw.get("results", []) if isinstance(raw, dict) else []
-        explanation = raw.get("explanation") if isinstance(raw, dict) else None
         return SearchMemoriesResponse(
-            results=[_mem0_item_to_resource(item) for item in items],
-            explanation=explanation,
+            results=[_mem0_item_to_search_result(item, view=req.view) for item in items],
         )
 
     # --- Store resource (stores/{store}) ---
@@ -694,6 +762,7 @@ def create_app(
         summary="Search memories",
         description="Run hybrid semantic, BM25, and spaCy entity search over extracted memories.",
         response_model=SearchMemoriesResponse,
+        response_model_exclude_none=True,
         responses=error_responses,
     )
     def search_store(

@@ -1,5 +1,13 @@
 # Design Decision Log
 
+## 2026-12-26 — Compact `SearchMemoryResult` Response and `view` Parameter on `:search`
+
+- **Problem:** `POST /stores/default:search` reused the full CRUD `Memory` resource schema, always serialized `null` fields and empty `metadata`, and included a dead top-level `explanation: null` field (Mem0 OSS v3 attaches `score_details` per item rather than at the root). This made search responses much more verbose than Mem0 v3's search API.
+- **Decision:**
+  - Introduced a dedicated `SearchMemoryResult` response model and an AEP-157 `view` parameter (`BASIC` default, `FULL` opt-in) on `SearchMemoriesRequest`.
+  - Default `BASIC` view returns compact hits (`memory`, `score`, `create_time`, plus `score_details` when `explain=true`), while `FULL` view adds `path`, `user_id`, `run_id`, `update_time`, and `metadata`.
+  - Enabled `response_model_exclude_none=True` on `:search` endpoints and removed the dead top-level `explanation` field.
+
 ## 2026-12-26 — Unfiltered `store :search` Support and AEP-193 Error Handlers
 
 - **Problem:** Running `aepcli memory store ':search' default --query "roadruler"` (without `--user_id` or `--run_id`) failed with `unable to execute request: failed to format JSON: invalid character 'I' looking for beginning of value`. `LocalMemoryEngine.search` passed `filters=None` to Mem0 v3 `memory.search()`, which raises `ValueError` unless `filters` contains at least one of `user_id`, `agent_id`, or `run_id`. Because `server.py` had no `ValueError` or global `Exception` handler, FastAPI returned plain-text `500 Internal Server Error`, causing `aepcli` to fail parsing `'I'` as JSON.
