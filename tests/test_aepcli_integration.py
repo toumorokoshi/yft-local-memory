@@ -265,6 +265,33 @@ def test_aepcli_create_turn_flush_and_search(tmp_path: Path) -> None:
         )
         assert len(search_res["results"]) == 1
         assert "aepcli flush" in search_res["results"][0]["memory"]
+
+        # 6. List turns and memories using AEP list query flags via aepcli
+        listed_turns = _run_aepcli(
+            aepcli_bin,
+            openapi_url,
+            "turn",
+            "list",
+            "--max_page_size",
+            "5",
+            "--filter",
+            'user_id="yusuke"',
+        )
+        assert len(listed_turns["results"]) == 1
+        assert listed_turns["results"][0]["path"] == "turns/1"
+
+        listed_memories = _run_aepcli(
+            aepcli_bin,
+            openapi_url,
+            "memory",
+            "list",
+            "--max_page_size",
+            "5",
+            "--filter",
+            'user_id="yusuke"',
+        )
+        assert len(listed_memories["results"]) == 1
+        assert "aepcli flush" in listed_memories["results"][0]["memory"]
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)
