@@ -9,19 +9,13 @@ A local long-term memory service is available at `http://127.0.0.1:8765` and int
 
 ## Search Memory (Recall)
 
+Use the `store :search` custom method as the standard way to find relevant prior context (hybrid semantic, BM25, and entity search):
+
 ```bash
 aepcli local-memory store :search default \
   --query "<question or topic>" \
   --user_id "${LOCAL_MEMORY_USER_ID:-$USER}" \
   --top_k 8
-```
-
-List or inspect stored memories directly:
-
-```bash
-aepcli local-memory memory list --max_page_size 20
-aepcli local-memory memory get <memory-id>
-aepcli local-memory store get default
 ```
 
 ## Save Turns & Flush (Remember)
