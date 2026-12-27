@@ -206,3 +206,106 @@ def test_aep_api_list_memories_filter_with_real_mem0(
         bad_filter = client.get("/memories", params={"filter": 'unknown_field="foo"'})
         assert bad_filter.status_code == 400
         assert bad_filter.headers["content-type"].startswith("application/problem+json")
+
+
+def test_aep_api_search_store_unfiltered_and_filtered_with_real_mem0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify POST /stores/default:search works with and without user_id/run_id against real Mem0 v3."""
+    from fastapi.testclient import TestClient
+
+    from local_memory.engine import LocalMemoryEngine
+    from local_memory.server import create_app
+
+    settings = MemorySettings(data_dir=tmp_path, ollama_base_url="http://127.0.0.1:1")
+    dims = settings.embed_dims
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding._ensure_model_exists",
+        lambda self: None,
+    )
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding.embed",
+        lambda self, text, memory_action=None: [0.1] * dims,
+    )
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding.embed_batch",
+        lambda self, texts, memory_action=None: [[0.1] * dims for _ in texts],
+    )
+
+    seed_engine = LocalMemoryEngine(settings=settings)
+    try:
+        memory = seed_engine._get_memory()
+        memory.vector_store.insert(
+            vectors=[[0.1] * dims, [0.1] * dims],
+            payloads=[
+                {
+                    "data": "Roadruler evaluates road rules in simulation.",
+                    "user_id": "yusuke.tsutsumi",
+                    "run_id": "session-1",
+                    "hash": "h-rr-1",
+                },
+                {
+                    "data": "Roadruler dashboard tracks scenario regressions.",
+                    "user_id": "alice",
+                    "run_id": "session-2",
+                    "hash": "h-rr-2",
+                },
+            ],
+            ids=[str(uuid.uuid4()), str(uuid.uuid4())],
+        )
+    finally:
+        seed_engine.close()
+
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        # Unfiltered search (no user_id / run_id) should succeed across all users
+        unfiltered = client.post(
+            "/stores/default:search",
+            json={"query": "roadruler"},
+        )
+        assert unfiltered.status_code == 200
+        unfiltered_body = unfiltered.json()
+        assert len(unfiltered_body["results"]) == 2
+        assert {item["user_id"] for item in unfiltered_body["results"]} == {
+            "yusuke.tsutsumi",
+            "alice",
+        }
+
+        # Filtered search by user_id
+        by_user = client.post(
+            "/stores/default:search",
+            json={"query": "roadruler", "user_id": "yusuke.tsutsumi"},
+        )
+        assert by_user.status_code == 200
+        by_user_body = by_user.json()
+        assert len(by_user_body["results"]) == 1
+        assert by_user_body["results"][0]["user_id"] == "yusuke.tsutsumi"
+
+        # Empty query returns AEP-193 400 Problem Details JSON
+        empty = client.post("/stores/default:search", json={"query": "   "})
+        assert empty.status_code == 400
+        assert empty.headers["content-type"].startswith("application/problem+json")
+        assert empty.json()["status"] == 400
+
+
+def test_aep_api_unhandled_exception_returns_problem_json(tmp_path: Path) -> None:
+    """Unexpected server errors must return application/problem+json instead of plain text."""
+    from fastapi.testclient import TestClient
+
+    from local_memory.engine import LocalMemoryEngine
+    from local_memory.server import create_app
+
+    class _ExplodingEngine(LocalMemoryEngine):
+        def search(self, *args: object, **kwargs: object) -> dict[str, object]:
+            raise RuntimeError("boom from backend")
+
+    app = create_app(
+        engine_factory=lambda: _ExplodingEngine(settings=MemorySettings(data_dir=tmp_path))
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        resp = client.post("/stores/default:search", json={"query": "roadruler"})
+        assert resp.status_code == 500
+        assert resp.headers["content-type"].startswith("application/problem+json")
+        body = resp.json()
+        assert body["status"] == 500
+        assert "boom from backend" in body["detail"]

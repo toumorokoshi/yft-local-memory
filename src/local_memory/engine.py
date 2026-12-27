@@ -198,18 +198,39 @@ class LocalMemoryEngine:
         threshold: float = 0.1,
         explain: bool = False,
     ) -> dict[str, Any]:
+        query_trimmed = query.strip()
+        if not query_trimmed:
+            raise ValueError("query must be a non-empty string")
+
         filters: dict[str, Any] = {}
-        if user_id is not None:
+        if user_id:
             filters["user_id"] = user_id
-        if run_id is not None:
+        if run_id:
             filters["run_id"] = run_id
 
         with self._lock:
             memory = self._get_memory()
+            if filters:
+                return memory.search(
+                    query_trimmed,
+                    top_k=top_k,
+                    filters=filters,
+                    threshold=threshold,
+                    explain=explain,
+                )
+            if hasattr(memory, "_search_vector_store"):
+                results = memory._search_vector_store(
+                    query_trimmed,
+                    {},
+                    top_k,
+                    threshold,
+                    explain=explain,
+                )
+                return {"results": results}
             return memory.search(
-                query,
+                query_trimmed,
                 top_k=top_k,
-                filters=filters or None,
+                filters=None,
                 threshold=threshold,
                 explain=explain,
             )

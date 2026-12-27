@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import re
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -15,6 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from local_memory.config import MemorySettings
 from local_memory.engine import LocalMemoryEngine
 from local_memory.raw_log import RawTurn
+
+logger = logging.getLogger(__name__)
 
 
 class ErrorResponse(BaseModel):
@@ -394,6 +397,25 @@ def create_app(
             status=400,
             title="Invalid Request",
             detail=str(exc),
+            instance=str(request.url.path),
+        )
+
+    @app.exception_handler(ValueError)
+    async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
+        return _problem_response(
+            status=400,
+            title="Invalid Request",
+            detail=str(exc),
+            instance=str(request.url.path),
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled error for %s %s", request.method, request.url.path)
+        return _problem_response(
+            status=500,
+            title="Internal Server Error",
+            detail=str(exc) or exc.__class__.__name__,
             instance=str(request.url.path),
         )
 

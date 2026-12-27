@@ -72,16 +72,16 @@ class _FakeMem0Memory:
             added.append(item)
         return {"results": added}
 
-    def search(
+    def _search_vector_store(
         self,
         query: str,
-        *,
-        top_k: int = 10,
-        filters: dict[str, Any] | None = None,
+        filters: dict[str, Any],
+        limit: int,
         threshold: float = 0.1,
         explain: bool = False,
-    ) -> dict[str, Any]:
-        _ = (threshold, explain)
+        show_expired: bool = False,
+    ) -> list[dict[str, Any]]:
+        _ = (threshold, explain, show_expired)
         query_lower = query.lower()
         matches = []
         for item in self.items:
@@ -92,7 +92,24 @@ class _FakeMem0Memory:
                     continue
             if query_lower in item["memory"].lower():
                 matches.append({**item, "score": 0.99})
-        return {"results": matches[:top_k]}
+        return matches[:limit]
+
+    def search(
+        self,
+        query: str,
+        *,
+        top_k: int = 10,
+        filters: dict[str, Any] | None = None,
+        threshold: float = 0.1,
+        explain: bool = False,
+    ) -> dict[str, Any]:
+        if not filters or not any(k in filters for k in ("user_id", "agent_id", "run_id")):
+            raise ValueError("filters must contain at least one of: user_id, agent_id, run_id.")
+        return {
+            "results": self._search_vector_store(
+                query, filters, top_k, threshold, explain=explain
+            )
+        }
 
     def get_all(
         self,
@@ -398,6 +415,101 @@ def test_aepcli_list_memories_filter_against_real_mem0(
             "5",
         )
         assert len(all_memories["results"]) == 3
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+
+
+def test_aepcli_search_store_unfiltered_against_real_mem0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise `store :search default --query ...` without --user_id against real Mem0 v3 + Qdrant."""
+    aepcli_bin = _find_aepcli()
+    if aepcli_bin is None:
+        if os.environ.get("CI"):
+            pytest.fail("aepcli binary not found in CI environment")
+        pytest.skip("aepcli binary not installed locally")
+
+    settings = MemorySettings(data_dir=tmp_path, ollama_base_url="http://127.0.0.1:1")
+    dims = settings.embed_dims
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding._ensure_model_exists",
+        lambda self: None,
+    )
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding.embed",
+        lambda self, text, memory_action=None: [0.1] * dims,
+    )
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding.embed_batch",
+        lambda self, texts, memory_action=None: [[0.1] * dims for _ in texts],
+    )
+
+    seed_engine = LocalMemoryEngine(settings=settings)
+    try:
+        memory = seed_engine._get_memory()
+        memory.vector_store.insert(
+            vectors=[[0.1] * dims, [0.1] * dims],
+            payloads=[
+                {
+                    "data": "Roadruler checks traffic rule compliance.",
+                    "user_id": "yusuke.tsutsumi",
+                    "run_id": "session-1",
+                    "hash": "rr-1",
+                },
+                {
+                    "data": "Roadruler CI runs on every PR.",
+                    "user_id": "alice",
+                    "run_id": "session-2",
+                    "hash": "rr-2",
+                },
+            ],
+            ids=[str(uuid.uuid4()), str(uuid.uuid4())],
+        )
+    finally:
+        seed_engine.close()
+
+    port = _pick_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    openapi_url = f"{base_url}/openapi.json"
+    app = create_app(settings=settings, server_url=base_url)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    try:
+        _wait_for_health(base_url)
+
+        # Unfiltered store :search (no --user_id / --run_id)
+        unfiltered = _run_aepcli(
+            aepcli_bin,
+            openapi_url,
+            "store",
+            ":search",
+            "default",
+            "--query",
+            "roadruler",
+        )
+        assert len(unfiltered["results"]) == 2
+        assert {item["user_id"] for item in unfiltered["results"]} == {
+            "yusuke.tsutsumi",
+            "alice",
+        }
+
+        # Filtered store :search with --user_id
+        filtered = _run_aepcli(
+            aepcli_bin,
+            openapi_url,
+            "store",
+            ":search",
+            "default",
+            "--query",
+            "roadruler",
+            "--user_id",
+            "yusuke.tsutsumi",
+        )
+        assert len(filtered["results"]) == 1
+        assert filtered["results"][0]["user_id"] == "yusuke.tsutsumi"
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)

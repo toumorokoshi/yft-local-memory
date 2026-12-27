@@ -1,5 +1,13 @@
 # Design Decision Log
 
+## 2026-12-26 — Unfiltered `store :search` Support and AEP-193 Error Handlers
+
+- **Problem:** Running `aepcli memory store ':search' default --query "roadruler"` (without `--user_id` or `--run_id`) failed with `unable to execute request: failed to format JSON: invalid character 'I' looking for beginning of value`. `LocalMemoryEngine.search` passed `filters=None` to Mem0 v3 `memory.search()`, which raises `ValueError` unless `filters` contains at least one of `user_id`, `agent_id`, or `run_id`. Because `server.py` had no `ValueError` or global `Exception` handler, FastAPI returned plain-text `500 Internal Server Error`, causing `aepcli` to fail parsing `'I'` as JSON.
+- **Decision:**
+  - Updated `LocalMemoryEngine.search` to fall back to `memory._search_vector_store(query, {}, top_k, threshold, explain=explain)` when no `user_id` or `run_id` filter is provided, matching the pattern already used in `list_memories`.
+  - Added `ValueError` (HTTP 400) and catch-all `Exception` (HTTP 500) handlers in `server.py` so every error returns AEP-193 `application/problem+json` instead of plain text.
+  - Updated `_FakeMem0Memory.search` to enforce Mem0 v3's required entity filter, and added real-Mem0 + embedded Qdrant tests for unfiltered and filtered `store :search` (both via FastAPI `TestClient` and end-to-end via `aepcli`).
+
 ## 2026-12-26 — Standardize Agent Memory Recall on `store :search`
 
 - **Problem:** `skills/yft-local-memory/SKILL.md` instructed agents to use `memory list` / `memory get` / `store get` to inspect stored memories directly, which returns overly verbose payloads and bypasses Mem0 v3's hybrid retrieval (`search`).
