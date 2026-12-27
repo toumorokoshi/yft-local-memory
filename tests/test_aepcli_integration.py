@@ -8,6 +8,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -96,17 +97,20 @@ class _FakeMem0Memory:
     def get_all(
         self,
         *,
-        user_id: str | None = None,
-        run_id: str | None = None,
-        limit: int = 50,
+        filters: dict[str, Any] | None = None,
+        top_k: int = 20,
+        show_expired: bool = False,
     ) -> dict[str, Any]:
+        _ = show_expired
+        user_id = filters.get("user_id") if filters else None
+        run_id = filters.get("run_id") if filters else None
         results = [
             item
             for item in self.items
             if (user_id is None or item.get("user_id") == user_id)
             and (run_id is None or item.get("run_id") == run_id)
         ]
-        return {"results": results[:limit]}
+        return {"results": results[:top_k]}
 
     def get(self, memory_id: str) -> dict[str, Any] | None:
         for item in self.items:
@@ -292,6 +296,102 @@ def test_aepcli_create_turn_flush_and_search(tmp_path: Path) -> None:
         )
         assert len(listed_memories["results"]) == 1
         assert "aepcli flush" in listed_memories["results"][0]["memory"]
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+
+
+def test_aepcli_list_memories_filter_against_real_mem0(tmp_path: Path) -> None:
+    """Exercise standard AEP-160 --filter queries end-to-end against real Mem0 v3 + embedded Qdrant."""
+    aepcli_bin = _find_aepcli()
+    if aepcli_bin is None:
+        if os.environ.get("CI"):
+            pytest.fail("aepcli binary not found in CI environment")
+        pytest.skip("aepcli binary not installed locally")
+
+    settings = MemorySettings(data_dir=tmp_path)
+    seed_engine = LocalMemoryEngine(settings=settings)
+    try:
+        memory = seed_engine._get_memory()
+        dims = settings.embed_dims
+        memory.vector_store.insert(
+            vectors=[[0.1] * dims, [0.2] * dims, [0.3] * dims],
+            payloads=[
+                {
+                    "data": "Yusuke uses local-memory with Mem0 v3.",
+                    "user_id": "yusuke.tsutsumi",
+                    "run_id": "session-1",
+                    "hash": "hash-1",
+                },
+                {
+                    "data": "Yusuke prefers embedded Qdrant on disk.",
+                    "user_id": "yusuke.tsutsumi",
+                    "run_id": "session-2",
+                    "hash": "hash-2",
+                },
+                {
+                    "data": "Alice works on another project.",
+                    "user_id": "alice",
+                    "run_id": "session-1",
+                    "hash": "hash-3",
+                },
+            ],
+            ids=[str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())],
+        )
+    finally:
+        seed_engine.close()
+
+    port = _pick_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    openapi_url = f"{base_url}/openapi.json"
+    app = create_app(settings=settings, server_url=base_url)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    try:
+        _wait_for_health(base_url)
+
+        # Standard AEP-160 equality filter with dotted user_id value
+        by_user = _run_aepcli(
+            aepcli_bin,
+            openapi_url,
+            "memory",
+            "list",
+            "--max_page_size",
+            "5",
+            "--filter",
+            'user_id="yusuke.tsutsumi"',
+        )
+        assert len(by_user["results"]) == 2
+        assert {item["user_id"] for item in by_user["results"]} == {"yusuke.tsutsumi"}
+
+        # Compound AEP-160 AND filter on user_id and run_id
+        by_user_and_run = _run_aepcli(
+            aepcli_bin,
+            openapi_url,
+            "memory",
+            "list",
+            "--max_page_size",
+            "5",
+            "--filter",
+            'user_id="yusuke.tsutsumi" AND run_id="session-1"',
+        )
+        assert len(by_user_and_run["results"]) == 1
+        assert by_user_and_run["results"][0]["user_id"] == "yusuke.tsutsumi"
+        assert by_user_and_run["results"][0]["run_id"] == "session-1"
+        assert "Mem0 v3" in by_user_and_run["results"][0]["memory"]
+
+        # Unfiltered list returns memories across all users
+        all_memories = _run_aepcli(
+            aepcli_bin,
+            openapi_url,
+            "memory",
+            "list",
+            "--max_page_size",
+            "5",
+        )
+        assert len(all_memories["results"]) == 3
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)

@@ -68,12 +68,14 @@ class LocalMemoryEngine:
     def _close_memory(self) -> None:
         with self._lock:
             if self._memory is not None:
-                client = getattr(self._memory.vector_store, "client", None)
-                if client is not None and hasattr(client, "close"):
-                    try:
-                        client.close()
-                    except Exception:
-                        logger.debug("Ignoring error while closing Qdrant client", exc_info=True)
+                for attr in ("vector_store", "_telemetry_vector_store"):
+                    store = getattr(self._memory, attr, None)
+                    client = getattr(store, "client", None)
+                    if client is not None and hasattr(client, "close"):
+                        try:
+                            client.close()
+                        except Exception:
+                            logger.debug("Ignoring error while closing Qdrant client", exc_info=True)
                 self._memory = None
 
     def close(self) -> None:
@@ -237,14 +239,20 @@ class LocalMemoryEngine:
         run_id: str | None = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
-        kwargs: dict[str, Any] = {"limit": limit}
+        filters: dict[str, Any] = {}
         if user_id is not None:
-            kwargs["user_id"] = user_id
+            filters["user_id"] = user_id
         if run_id is not None:
-            kwargs["run_id"] = run_id
+            filters["run_id"] = run_id
         with self._lock:
             memory = self._get_memory()
-            raw = memory.get_all(**kwargs)
+            if filters:
+                raw = memory.get_all(filters=filters, top_k=limit)
+            elif hasattr(memory, "_get_all_from_vector_store"):
+                fetch_limit = max(limit * 4, 60)
+                raw = memory._get_all_from_vector_store({}, fetch_limit, False, limit)
+            else:
+                raw = memory.get_all(filters=None, top_k=limit)
         if isinstance(raw, dict):
             return list(raw.get("results", []))
         if isinstance(raw, list):

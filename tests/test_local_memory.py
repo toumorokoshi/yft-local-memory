@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 from local_memory.config import MemorySettings
@@ -129,3 +130,71 @@ def test_aep_api_turns_and_error_responses(tmp_path: Path) -> None:
         bad_store = client.get("/stores/nonexistent")
         assert bad_store.status_code == 404
         assert bad_store.headers["content-type"].startswith("application/problem+json")
+
+
+def test_aep_api_list_memories_filter_with_real_mem0(tmp_path: Path) -> None:
+    """Verify GET /memories?filter=... works against real Mem0 v3 + embedded Qdrant."""
+    from fastapi.testclient import TestClient
+
+    from local_memory.engine import LocalMemoryEngine
+    from local_memory.server import create_app
+
+    settings = MemorySettings(data_dir=tmp_path)
+    seed_engine = LocalMemoryEngine(settings=settings)
+    try:
+        memory = seed_engine._get_memory()
+        dims = settings.embed_dims
+        memory.vector_store.insert(
+            vectors=[[0.1] * dims, [0.2] * dims],
+            payloads=[
+                {
+                    "data": "Memory belonging to yusuke.tsutsumi",
+                    "user_id": "yusuke.tsutsumi",
+                    "run_id": "session-1",
+                    "hash": "h1",
+                },
+                {
+                    "data": "Memory belonging to alice",
+                    "user_id": "alice",
+                    "run_id": "session-2",
+                    "hash": "h2",
+                },
+            ],
+            ids=[str(uuid.uuid4()), str(uuid.uuid4())],
+        )
+    finally:
+        seed_engine.close()
+
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        resp = client.get(
+            "/memories",
+            params={"filter": 'user_id="yusuke.tsutsumi"', "max_page_size": 5},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert len(body["results"]) == 1
+        assert body["results"][0]["user_id"] == "yusuke.tsutsumi"
+        assert body["results"][0]["run_id"] == "session-1"
+        assert body["results"][0]["memory"] == "Memory belonging to yusuke.tsutsumi"
+
+        # Compound filter
+        compound = client.get(
+            "/memories",
+            params={
+                "filter": 'user_id="yusuke.tsutsumi" AND run_id="session-1"',
+                "max_page_size": 5,
+            },
+        )
+        assert compound.status_code == 200
+        assert len(compound.json()["results"]) == 1
+
+        # Unfiltered list
+        unfiltered = client.get("/memories", params={"max_page_size": 5})
+        assert unfiltered.status_code == 200
+        assert len(unfiltered.json()["results"]) == 2
+
+        # Unsupported filter field returns 400 Problem Details
+        bad_filter = client.get("/memories", params={"filter": 'unknown_field="foo"'})
+        assert bad_filter.status_code == 400
+        assert bad_filter.headers["content-type"].startswith("application/problem+json")
