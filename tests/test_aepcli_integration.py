@@ -301,7 +301,9 @@ def test_aepcli_create_turn_flush_and_search(tmp_path: Path) -> None:
         thread.join(timeout=5.0)
 
 
-def test_aepcli_list_memories_filter_against_real_mem0(tmp_path: Path) -> None:
+def test_aepcli_list_memories_filter_against_real_mem0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Exercise standard AEP-160 --filter queries end-to-end against real Mem0 v3 + embedded Qdrant."""
     aepcli_bin = _find_aepcli()
     if aepcli_bin is None:
@@ -309,7 +311,11 @@ def test_aepcli_list_memories_filter_against_real_mem0(tmp_path: Path) -> None:
             pytest.fail("aepcli binary not found in CI environment")
         pytest.skip("aepcli binary not installed locally")
 
-    settings = MemorySettings(data_dir=tmp_path)
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding._ensure_model_exists",
+        lambda self: None,
+    )
+    settings = MemorySettings(data_dir=tmp_path, ollama_base_url="http://127.0.0.1:1")
     seed_engine = LocalMemoryEngine(settings=settings)
     try:
         memory = seed_engine._get_memory()

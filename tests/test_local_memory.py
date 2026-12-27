@@ -4,6 +4,8 @@ import json
 import uuid
 from pathlib import Path
 
+import pytest
+
 from local_memory.config import MemorySettings
 from local_memory.engine import assert_nlp_enabled
 from local_memory.raw_log import RawLogStore
@@ -132,14 +134,20 @@ def test_aep_api_turns_and_error_responses(tmp_path: Path) -> None:
         assert bad_store.headers["content-type"].startswith("application/problem+json")
 
 
-def test_aep_api_list_memories_filter_with_real_mem0(tmp_path: Path) -> None:
+def test_aep_api_list_memories_filter_with_real_mem0(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify GET /memories?filter=... works against real Mem0 v3 + embedded Qdrant."""
     from fastapi.testclient import TestClient
 
     from local_memory.engine import LocalMemoryEngine
     from local_memory.server import create_app
 
-    settings = MemorySettings(data_dir=tmp_path)
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding._ensure_model_exists",
+        lambda self: None,
+    )
+    settings = MemorySettings(data_dir=tmp_path, ollama_base_url="http://127.0.0.1:1")
     seed_engine = LocalMemoryEngine(settings=settings)
     try:
         memory = seed_engine._get_memory()
