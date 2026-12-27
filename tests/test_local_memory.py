@@ -327,3 +327,153 @@ def test_aep_api_unhandled_exception_returns_problem_json(tmp_path: Path) -> Non
         body = resp.json()
         assert body["status"] == 500
         assert "boom from backend" in body["detail"]
+
+
+def test_get_store_status_does_not_initialize_mem0_or_read_full_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GET /stores/default must read Qdrant counts from disk without loading vectors or re-running spaCy."""
+    from fastapi.testclient import TestClient
+
+    import local_memory.engine as engine_mod
+    from local_memory.engine import LocalMemoryEngine
+    from local_memory.server import create_app
+
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding._ensure_model_exists",
+        lambda self: None,
+    )
+    settings = MemorySettings(data_dir=tmp_path, ollama_base_url="http://127.0.0.1:1")
+    seed_engine = LocalMemoryEngine(settings=settings)
+    try:
+        seed_engine.raw_log.append_turn(
+            user_id="yusuke",
+            run_id="r1",
+            role="user",
+            content="Turn one",
+            timestamp="2026-12-27T10:00:00Z",
+        )
+        memory = seed_engine._get_memory()
+        dims = settings.embed_dims
+        memory.vector_store.insert(
+            vectors=[[0.1] * dims, [0.2] * dims],
+            payloads=[
+                {"data": "Fact 1", "user_id": "yusuke", "run_id": "r1", "hash": "h1"},
+                {"data": "Fact 2", "user_id": "yusuke", "run_id": "r1", "hash": "h2"},
+            ],
+            ids=[str(uuid.uuid4()), str(uuid.uuid4())],
+        )
+    finally:
+        seed_engine.close()
+
+    def _fail_from_config(*args: object, **kwargs: object) -> object:
+        raise AssertionError("status() must not call Memory.from_config()")
+
+    monkeypatch.setattr(engine_mod.Memory, "from_config", _fail_from_config)
+
+    nlp_calls = 0
+    real_assert_nlp = engine_mod.assert_nlp_enabled
+
+    def _counting_assert_nlp() -> list[tuple[str, str]]:
+        nonlocal nlp_calls
+        nlp_calls += 1
+        return real_assert_nlp()
+
+    monkeypatch.setattr(engine_mod, "assert_nlp_enabled", _counting_assert_nlp)
+
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        assert nlp_calls == 1
+        resp1 = client.get("/stores/default")
+        resp2 = client.get("/stores/default")
+
+    assert resp1.status_code == 200
+    assert resp2.status_code == 200
+    assert nlp_calls == 1  # cached from engine startup, not re-run per request
+    body = resp1.json()
+    assert body["path"] == "stores/default"
+    assert body["nlp_active"] is True
+    assert body["raw_log"] == {"total_turns": 1, "pending_turns": 1, "users": 1, "runs": 1}
+    assert body["qdrant_collections"][settings.collection_name] == 2
+
+
+def test_get_store_status_does_not_block_while_engine_lock_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """status() must return promptly even while a slow flush holds engine._lock."""
+    import threading
+
+    from local_memory.engine import LocalMemoryEngine
+
+    monkeypatch.setattr(
+        "mem0.embeddings.ollama.OllamaEmbedding._ensure_model_exists",
+        lambda self: None,
+    )
+    settings = MemorySettings(data_dir=tmp_path, ollama_base_url="http://127.0.0.1:1")
+    engine = LocalMemoryEngine(settings=settings)
+    try:
+        memory = engine._get_memory()
+        dims = settings.embed_dims
+        memory.vector_store.insert(
+            vectors=[[0.1] * dims],
+            payloads=[{"data": "Fact 1", "user_id": "yusuke", "run_id": "r1", "hash": "h1"}],
+            ids=[str(uuid.uuid4())],
+        )
+
+        lock_acquired = threading.Event()
+        release_lock = threading.Event()
+
+        def _hold_lock() -> None:
+            with engine._lock:
+                lock_acquired.set()
+                release_lock.wait(timeout=5.0)
+
+        holder = threading.Thread(target=_hold_lock, daemon=True)
+        holder.start()
+        assert lock_acquired.wait(timeout=2.0)
+
+        try:
+            st = engine.status()
+            assert st["qdrant_collections"][settings.collection_name] == 1
+        finally:
+            release_lock.set()
+            holder.join(timeout=2.0)
+    finally:
+        engine.close()
+
+
+def test_raw_log_stats_uses_covering_indexes(tmp_path: Path) -> None:
+    """RawLogStore.stats() should return exact counts using covering/partial indexes."""
+    store = RawLogStore(tmp_path / "raw_turns.db")
+    t1 = store.append_turn(
+        user_id="alice",
+        run_id="r1",
+        role="user",
+        content="Hello",
+        timestamp="2026-12-27T10:00:00Z",
+    )
+    store.append_turn(
+        user_id="bob",
+        run_id="r2",
+        role="user",
+        content="World",
+        timestamp="2026-12-27T10:01:00Z",
+    )
+    store.mark_ingested([t1.id])
+
+    assert store.stats() == {
+        "total_turns": 2,
+        "pending_turns": 1,
+        "users": 2,
+        "runs": 2,
+    }
+
+    with store._connect() as conn:
+        for query in (
+            "SELECT COUNT(*) FROM raw_turns",
+            "SELECT COUNT(*) FROM raw_turns WHERE ingested_at IS NULL",
+            "SELECT COUNT(DISTINCT user_id) FROM raw_turns",
+            "SELECT COUNT(DISTINCT run_id) FROM raw_turns",
+        ):
+            plans = [row["detail"] for row in conn.execute(f"EXPLAIN QUERY PLAN {query}").fetchall()]
+            assert any("INDEX" in detail for detail in plans), f"Expected index scan for {query}: {plans}"

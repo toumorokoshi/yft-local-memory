@@ -1,5 +1,18 @@
 # Design Decision Log
 
+## 2026-12-27 — Fast Non-Blocking `GET /stores/default` Without Full-Index Reads
+
+- **Problem:** `GET /stores/default` (`LocalMemoryEngine.status()`) could take seconds to minutes because it:
+  1. Unconditionally called `self._get_memory()`, which lazily initializes `Memory.from_config(...)`, contacts Ollama (`OllamaEmbedding._ensure_model_exists()`), and loads every embedded Qdrant collection's entire `storage.sqlite` (unpickling every point, 768-d vector, and payload into RAM via `LocalCollection.load_vectors()`).
+  2. Acquired `self._lock` unconditionally, blocking completely behind any in-flight background `flush()` or `rebuild()` holding `self._lock` during long-running Ollama LLM calls.
+  3. Re-ran `assert_nlp_enabled()` (full spaCy NER inference) on every request even though startup already verified spaCy.
+  4. Executed `RawLogStore.stats()` as a single unindexed full-table scan over `raw_turns` (including `content` text blobs) for `COUNT(DISTINCT user_id)` and `COUNT(DISTINCT run_id)`.
+- **Decision:**
+  - Added `_read_qdrant_collection_counts_from_disk(qdrant_path)` to read collection names from `qdrant/meta.json` and point counts via read-only `SELECT COUNT(*) FROM points` on each collection's `storage.sqlite`, avoiding Mem0/Qdrant full-index deserialization and Ollama probes.
+  - Updated `LocalMemoryEngine.status()` to never call `_get_memory()`, use non-blocking `self._lock.acquire(blocking=False)` only when `self._memory` is already initialized (falling back immediately to on-disk SQLite counts when contended), and cache `self._nlp_active` from startup.
+  - Added covering indexes `idx_raw_turns_user_id` and `idx_raw_turns_run_id` in `RawLogStore` and split `RawLogStore.stats()` into four index-only queries.
+  - Preserved the existing AEP `Store` response schema with no breaking changes to `openapi.json`.
+
 ## 2026-12-26 — Compact `SearchMemoryResult` Response and `view` Parameter on `:search`
 
 - **Problem:** `POST /stores/default:search` reused the full CRUD `Memory` resource schema, always serialized `null` fields and empty `metadata`, and included a dead top-level `explanation: null` field (Mem0 OSS v3 attaches `score_details` per item rather than at the root). This made search responses much more verbose than Mem0 v3's search API.

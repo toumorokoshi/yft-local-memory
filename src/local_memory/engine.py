@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import json
 import logging
 import resource
 import shutil
+import sqlite3
 import sys
 import threading
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from mem0 import Memory
@@ -39,6 +42,48 @@ def get_rss_mb() -> float:
     return round(usage / 1024, 2)
 
 
+def _read_qdrant_collection_counts_from_disk(qdrant_path: Path) -> dict[str, int]:
+    """Read embedded Qdrant collection point counts without loading vectors into RAM.
+
+    Embedded QdrantLocal stores collection metadata in ``meta.json`` and points in
+    ``collection/<name>/storage.sqlite`` (table ``points``). Opening QdrantLocal via
+    ``QdrantClient(path=...)`` unpickles every point and vector from SQLite into memory,
+    so reading ``COUNT(*)`` directly from SQLite in read-only mode avoids full-index
+    deserialization, Ollama startup probes, and Qdrant lock contention.
+    """
+    meta_path = qdrant_path / "meta.json"
+    if not meta_path.is_file():
+        return {}
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.debug("Could not read Qdrant metadata at %s", meta_path, exc_info=True)
+        return {}
+
+    raw_collections = meta.get("collections")
+    if not isinstance(raw_collections, dict):
+        return {}
+
+    collections: dict[str, int] = {}
+    for col_name in raw_collections:
+        db_path = qdrant_path / "collection" / str(col_name) / "storage.sqlite"
+        if not db_path.is_file():
+            collections[str(col_name)] = 0
+            continue
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True, timeout=1.0)
+            row = conn.execute("SELECT COUNT(*) FROM points").fetchone()
+            collections[str(col_name)] = int(row[0] or 0) if row is not None else 0
+        except sqlite3.Error:
+            logger.debug("Could not count points for Qdrant collection %s", col_name, exc_info=True)
+            collections[str(col_name)] = 0
+        finally:
+            if conn is not None:
+                conn.close()
+    return collections
+
+
 class LocalMemoryEngine:
     """In-process Mem0 OSS v3 engine with SQLite raw log + async batch flushing."""
 
@@ -50,8 +95,9 @@ class LocalMemoryEngine:
     ) -> None:
         self.settings = settings or MemorySettings()
         self.settings.ensure_dirs()
+        self._nlp_active: bool | None = None
         if verify_nlp:
-            assert_nlp_enabled()
+            self._nlp_active = bool(assert_nlp_enabled())
 
         self.raw_log = RawLogStore(self.settings.raw_log_path)
         self._lock = threading.RLock()
@@ -310,16 +356,28 @@ class LocalMemoryEngine:
             **flush_summary,
         }
 
+    def _qdrant_collection_counts(self) -> dict[str, int]:
+        # Avoid lazy-initializing Mem0/Qdrant (which deserializes the full embedded index
+        # and contacts Ollama) or blocking behind an in-flight flush/rebuild holding _lock.
+        if self._memory is not None and self._lock.acquire(blocking=False):
+            try:
+                memory = self._memory
+                if memory is not None:
+                    client = getattr(memory.vector_store, "client", None)
+                    if client is not None:
+                        collections: dict[str, int] = {}
+                        for col in client.get_collections().collections:
+                            info = client.get_collection(col.name)
+                            collections[col.name] = int(info.points_count or 0)
+                        return collections
+            finally:
+                self._lock.release()
+        return _read_qdrant_collection_counts_from_disk(self.settings.qdrant_path)
+
     def status(self) -> dict[str, Any]:
-        nlp_entities = assert_nlp_enabled()
-        collections: dict[str, int] = {}
-        with self._lock:
-            memory = self._get_memory()
-            client = getattr(memory.vector_store, "client", None)
-            if client is not None:
-                for col in client.get_collections().collections:
-                    info = client.get_collection(col.name)
-                    collections[col.name] = int(info.points_count or 0)
+        if self._nlp_active is None:
+            self._nlp_active = bool(assert_nlp_enabled())
+        collections = self._qdrant_collection_counts()
 
         return {
             "data_dir": str(self.settings.data_dir),
@@ -327,7 +385,7 @@ class LocalMemoryEngine:
             "embed_model": self.settings.embed_model,
             "embed_dims": self.settings.embed_dims,
             "batch_size": self.settings.batch_size,
-            "nlp_active": bool(nlp_entities),
+            "nlp_active": self._nlp_active,
             "raw_log": self.raw_log.stats(),
             "qdrant_collections": collections,
             "rss_mb": get_rss_mb(),

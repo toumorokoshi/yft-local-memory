@@ -82,6 +82,18 @@ class RawLogStore:
                 ON raw_turns (timestamp, id)
                 """
             )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_raw_turns_user_id
+                ON raw_turns (user_id)
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_raw_turns_run_id
+                ON raw_turns (run_id)
+                """
+            )
 
     def append_turn(
         self,
@@ -232,19 +244,15 @@ class RawLogStore:
 
     def stats(self) -> dict[str, int]:
         with self._connect() as conn:
-            row = conn.execute(
-                """
-                SELECT
-                    COUNT(*) AS total_turns,
-                    SUM(CASE WHEN ingested_at IS NULL THEN 1 ELSE 0 END) AS pending_turns,
-                    COUNT(DISTINCT user_id) AS users,
-                    COUNT(DISTINCT run_id) AS runs
-                FROM raw_turns
-                """
-            ).fetchone()
+            total_turns = conn.execute("SELECT COUNT(*) FROM raw_turns").fetchone()[0]
+            pending_turns = conn.execute(
+                "SELECT COUNT(*) FROM raw_turns WHERE ingested_at IS NULL"
+            ).fetchone()[0]
+            users = conn.execute("SELECT COUNT(DISTINCT user_id) FROM raw_turns").fetchone()[0]
+            runs = conn.execute("SELECT COUNT(DISTINCT run_id) FROM raw_turns").fetchone()[0]
         return {
-            "total_turns": int(row["total_turns"] or 0),
-            "pending_turns": int(row["pending_turns"] or 0),
-            "users": int(row["users"] or 0),
-            "runs": int(row["runs"] or 0),
+            "total_turns": int(total_turns or 0),
+            "pending_turns": int(pending_turns or 0),
+            "users": int(users or 0),
+            "runs": int(runs or 0),
         }
